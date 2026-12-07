@@ -437,6 +437,18 @@ The CLI uses `~/.config/ics-calendar-sync/config.json`:
 | `window_days_future` | integer | `365` | Sync events this many days in the future |
 | `sync_alarms` | boolean | `true` | Sync event alarms/reminders |
 
+With `sync_alarms` enabled, a fixed UTC `VALARM` keeps its absolute date. For
+`RELATED=END`, the sync adds the event's elapsed duration to the trigger offset.
+For example, five minutes before the end of a one-hour event becomes 55 minutes
+after its start. All-day events use their exclusive end date.
+
+EventKit stores one start-relative offset on a recurring series. If an
+occurrence has a different elapsed duration (for example, an all-day occurrence
+spanning a daylight-saving change), its reminder can differ from the requested
+end-relative time. Day- and week-based triggers have the same limitation when a
+later occurrence crosses a clock change. Reading an end-relative alarm back
+yields the converted start offset.
+
 #### daemon
 
 | Field | Type | Default | Description |
@@ -522,6 +534,13 @@ tail -f ~/Library/Logs/ics-calendar-sync/stdout.log
 # Remove service
 ics-calendar-sync uninstall
 ```
+
+Daemon, CLI, and GUI-started syncs append each log record to `stdout.log` or
+`stderr.log`. Concurrent processes can interleave records, and timestamps can
+therefore appear out of order. `ics-calendar-sync logs --clear` clears both
+files in place so running writers and `tail -f` continue using the same files.
+If an external tool renames a log, existing writers keep writing to the renamed
+file until they reopen it.
 
 ## How It Works
 
