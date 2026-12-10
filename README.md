@@ -113,19 +113,29 @@ Download the latest release from the [Releases page](https://github.com/pacnpal/
 | Intel | `ics-calendar-sync-cli-x86_64-v2.1.0.zip` | Apple menu > About This Mac shows "Processor: Intel" |
 | **Not sure** | `ics-calendar-sync-cli-universal-v2.1.0.zip` | Works on all Macs |
 
+Download `checksums-v2.1.0.txt` from the same release and put it in Downloads
+alongside the ZIP. Set `arch` to `arm64`, `x86_64`, or `universal` below.
+
 ```bash
-# Extract the zip (replace ARCH with arm64, x86_64, or universal)
-cd ~/Downloads
-unzip ics-calendar-sync-cli-ARCH-v2.1.0.zip
+(
+  set -euo pipefail
+  cd "$HOME/Downloads"
+  arch=arm64
+  version=v2.1.0
+  binary="ics-calendar-sync-cli-$arch"
+  archive="$binary-$version.zip"
 
-# Remove quarantine attribute
-xattr -d com.apple.quarantine ics-calendar-sync-*
+  # Verify only the selected archive; other release files need not be present.
+  awk -v name="$archive" '$2 == name' "checksums-$version.txt" | shasum -a 256 -c -
 
-# Install to /usr/local/bin
-sudo install -m 755 ics-calendar-sync-* /usr/local/bin/ics-calendar-sync
+  work=$(mktemp -d)
+  trap 'rm -f "$work/$binary"; rmdir "$work"' EXIT
+  unzip -q "$archive" "$binary" -d "$work"
 
-# Verify installation
-ics-calendar-sync --version
+  [ -d /usr/local/bin ] || sudo install -d /usr/local/bin
+  sudo install -m 755 "$work/$binary" /usr/local/bin/ics-calendar-sync
+  /usr/local/bin/ics-calendar-sync --version
+)
 ```
 
 #### From Source
@@ -147,9 +157,8 @@ ics-calendar-sync --version
 
 #### macOS Security Warning
 
-macOS quarantines files downloaded from the internet. The `xattr` command above removes this. If you skip that step:
-
-**Option 1: Allow via System Settings**
+If macOS blocks the downloaded executable, first check that the archive passed
+the checksum verification above. To allow only that executable:
 
 1. Open **System Settings** then **Privacy & Security**
 2. Scroll down to find the blocked app message
