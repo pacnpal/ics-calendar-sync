@@ -7,7 +7,7 @@ let package = Package(
         .macOS(.v14)  // Minimum for SwiftUI MenuBarExtra and SettingsLink
     ],
     dependencies: [
-        .package(url: "https://github.com/apple/swift-argument-parser.git", exact: "1.5.0"),
+        .package(url: "https://github.com/apple/swift-argument-parser.git", exact: "1.8.2"),
         .package(url: "https://github.com/stephencelis/SQLite.swift.git", from: "0.15.0"),
     ],
     targets: [
