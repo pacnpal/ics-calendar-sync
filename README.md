@@ -565,7 +565,7 @@ With orphan deletion enabled, sync can remove confirmed non-recurring copies aft
 ### Upgrading from v2.1.0
 
 > [!IMPORTANT]
-> The feed-ownership safeguards and migration steps below apply to a build from current source, not the [v2.1.0 download](https://github.com/pacnpal/ics-calendar-sync/releases/tag/v2.1.0). Avoid `migrate --cleanup-duplicates` on v2.1.0: it can remove unmarked calendar events that match by title and time without verifying feed ownership.
+> The feed-ownership safeguards and migration steps below apply to a build from current source, not the [v2.1.0 download](https://github.com/pacnpal/ics-calendar-sync/releases/tag/v2.1.0). Avoid `migrate --cleanup-duplicates` on v2.1.0: without verifying feed ownership, it can remove any unmarked event in the target calendar whose title overlaps a feed event's title (for example, `Standup` and `Team Standup`) and whose start and end are within an hour of that event.
 >
 > On current source, `migrate --dry-run` does not modify calendar events, but it can create or initialize the configured SQLite state database.
 
