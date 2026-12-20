@@ -114,7 +114,8 @@ Download the latest release from the [Releases page](https://github.com/pacnpal/
 | **Not sure** | `ics-calendar-sync-cli-universal-v2.1.0.zip` | Works on all Macs |
 
 Download `checksums-v2.1.0.txt` from the same release and put it in Downloads
-alongside the ZIP. Set `arch` to `arm64`, `x86_64`, or `universal` below.
+alongside the ZIP. Only the ZIP you pick is checked, so the other release files
+need not be present. Set `arch` to `arm64`, `x86_64`, or `universal` below.
 
 ```bash
 (
@@ -125,7 +126,6 @@ alongside the ZIP. Set `arch` to `arm64`, `x86_64`, or `universal` below.
   binary="ics-calendar-sync-cli-$arch"
   archive="$binary-$version.zip"
 
-  # Verify only the selected archive; other release files need not be present.
   awk -v name="$archive" '$2 == name' "checksums-$version.txt" | shasum -a 256 -c -
 
   work=$(mktemp -d)
