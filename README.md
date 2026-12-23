@@ -47,7 +47,7 @@ A robust, enterprise-quality Swift tool that synchronizes events from ICS calend
 
 ## Requirements
 
-- macOS 13.0 (Ventura) or later
+- macOS 14.0 (Sonoma) or later for both the CLI and menu-bar app
 
 ## Installation
 
@@ -111,7 +111,7 @@ Download the latest release from the [Releases page](https://github.com/pacnpal/
 |----------|----------|--------------|
 | Apple Silicon | `ics-calendar-sync-cli-arm64-v2.1.0.zip` | Apple menu > About This Mac shows "Chip: Apple M1/M2/M3/M4" |
 | Intel | `ics-calendar-sync-cli-x86_64-v2.1.0.zip` | Apple menu > About This Mac shows "Processor: Intel" |
-| **Not sure** | `ics-calendar-sync-cli-universal-v2.1.0.zip` | Works on all Macs |
+| **Not sure** | `ics-calendar-sync-cli-universal-v2.1.0.zip` | Apple Silicon and Intel Macs running macOS 14.0 or later |
 
 Download `checksums-v2.1.0.txt` from the same release and put it in Downloads
 alongside the ZIP. Only the ZIP you pick is checked, so the other release files
