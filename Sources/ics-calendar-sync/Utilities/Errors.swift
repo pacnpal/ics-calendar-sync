@@ -4,22 +4,28 @@ import Foundation
 
 /// Errors related to ICS feed fetching and parsing
 enum ICSError: LocalizedError {
-    case fetchFailed(URL, Error)
+    case fetchFailed(networkCode: Int?)
+    case nonHTTPResponse
     case invalidResponse(Int, message: String? = nil)
     case parseError(String)
     case missingUID
     case invalidStartDate
     case invalidEndDate
     case missingRequiredField(String)
-    case invalidURL(String)
+    case invalidURL
     case authenticationRequired
     case invalidTimezone(String)
     case emptyResponse
 
     var errorDescription: String? {
         switch self {
-        case .fetchFailed(let url, let error):
-            return "Failed to fetch ICS from \(url): \(error.localizedDescription)"
+        case .fetchFailed(let networkCode):
+            if let networkCode {
+                return "Failed to fetch ICS (network error code \(networkCode))"
+            }
+            return "Failed to fetch ICS (network error)"
+        case .nonHTTPResponse:
+            return "Server returned a non-HTTP response"
         case .invalidResponse(let code, let message):
             if let message = message {
                 return message
@@ -37,8 +43,8 @@ enum ICSError: LocalizedError {
             return "Event has invalid end date"
         case .missingRequiredField(let field):
             return "Event missing required field: \(field)"
-        case .invalidURL(let url):
-            return "Invalid URL: \(url)"
+        case .invalidURL:
+            return "Invalid ICS source URL"
         case .authenticationRequired:
             return "Authentication required. Provide credentials via config or environment variables."
         case .invalidTimezone(let tz):
@@ -130,6 +136,7 @@ enum ConfigError: LocalizedError {
     case fileNotFound(String)
     case invalidFormat(String)
     case missingRequiredField(String)
+    case invalidSourceURL
     case invalidValue(field: String, value: String, reason: String)
     case environmentVariableNotSet(String)
     case keychainAccessFailed(Error)
@@ -143,6 +150,8 @@ enum ConfigError: LocalizedError {
             return "Invalid configuration format: \(message)"
         case .missingRequiredField(let field):
             return "Missing required configuration field: \(field)"
+        case .invalidSourceURL:
+            return "Invalid value for 'source.url': Not a valid URL"
         case .invalidValue(let field, let value, let reason):
             return "Invalid value for '\(field)': '\(value)' - \(reason)"
         case .environmentVariableNotSet(let name):

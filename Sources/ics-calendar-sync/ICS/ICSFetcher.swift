@@ -5,7 +5,7 @@ import Foundation
 
 /// Fetches ICS content from remote URLs with support for authentication
 actor ICSFetcher {
-    private let logger = Logger.shared
+    private let logger: Logger
     private let session: URLSession
 
     /// Configuration for fetch operations
@@ -19,7 +19,12 @@ actor ICSFetcher {
         init() {}
     }
 
-    init() {
+    init(session: URLSession? = nil, logger: Logger = .shared) {
+        self.logger = logger
+        if let session {
+            self.session = session
+            return
+        }
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 30
         config.timeoutIntervalForResource = 60
@@ -31,17 +36,26 @@ actor ICSFetcher {
 
     /// Fetch ICS content from URL
     func fetch(from url: URL, config: FetchConfig = FetchConfig()) async throws -> String {
-        var lastError: Error = ICSError.fetchFailed(url, NSError(domain: "Unknown", code: -1))
+        var lastError = ICSError.fetchFailed(networkCode: nil)
         var delay = config.retryDelay
 
         for attempt in 1...config.maxRetries {
             do {
-                logger.debug("Fetching ICS from \(url) (attempt \(attempt)/\(config.maxRetries))")
+                logger.debug("Fetching ICS (attempt \(attempt)/\(config.maxRetries))")
                 let content = try await performFetch(url: url, config: config)
                 return content
             } catch {
-                lastError = error
-                logger.warning("Fetch attempt \(attempt) failed: \(error.localizedDescription)")
+                // Foundation errors may include the original or redirected
+                // subscription URL in their descriptions and userInfo.
+                // Never publish or propagate the raw transport error.
+                if let icsError = error as? ICSError {
+                    lastError = icsError
+                } else {
+                    let nsError = error as NSError
+                    let code = nsError.domain == NSURLErrorDomain ? nsError.code : nil
+                    lastError = .fetchFailed(networkCode: code)
+                }
+                logger.warning("Fetch attempt \(attempt) failed: \(lastError.localizedDescription)")
 
                 if attempt < config.maxRetries {
                     // Exponential backoff
@@ -112,7 +126,7 @@ actor ICSFetcher {
         let (data, response) = try await session.data(for: request)
 
         guard let httpResponse = response as? HTTPURLResponse else {
-            throw ICSError.fetchFailed(url, NSError(domain: "Not HTTP", code: -1))
+            throw ICSError.nonHTTPResponse
         }
 
         switch httpResponse.statusCode {
@@ -121,7 +135,7 @@ actor ICSFetcher {
         case 401, 403:
             throw ICSError.authenticationRequired
         case 404:
-            throw ICSError.fetchFailed(url, NSError(domain: "Not Found", code: 404))
+            throw ICSError.invalidResponse(404)
         case 429:
             // Rate limited - should trigger retry with backoff
             throw ICSError.invalidResponse(429, message: "Rate limited (429) - too many requests")

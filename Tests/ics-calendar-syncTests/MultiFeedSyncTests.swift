@@ -71,6 +71,34 @@ final class MultiFeedSyncTests: XCTestCase {
         return .minimal(uid: uid, summary: "Same title", startDate: date, endDate: date.addingTimeInterval(3600))
     }
 
+    func testSyncFailureHistoryDoesNotExposeMalformedFeedAddress() async throws {
+        // Ensure URL(string:) returns nil, even on Foundation versions that
+        // automatically percent-encode malformed path components.
+        var malformed = config("malformed")
+        malformed.source.url = "http://[invalid-host/path-sentinel?token=query-sentinel"
+        XCTAssertNil(URL(string: malformed.source.url))
+        let logs = directory.appendingPathComponent("private-feed-logs")
+        let logger = Logger(logDirectory: logs)
+        let engine = try SyncEngine(config: malformed, calendarManager: calendar,
+            logger: logger, syncLockPath: directory.appendingPathComponent("fixture.lock").path)
+        try await engine.initialize()
+        do {
+            _ = try await engine.sync()
+            XCTFail("Expected invalid source URL")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("Invalid ICS source URL"))
+            XCTAssertFalse(error.localizedDescription.contains("sentinel"))
+        }
+        let status = try await engine.getStatus()
+        let history = try XCTUnwrap(status.recentHistory.first)
+        XCTAssertEqual(history.status, .failed)
+        XCTAssertEqual(history.errorMessage, "Invalid ICS source URL")
+        let contents = try String(contentsOf: logs.appendingPathComponent("stdout.log"), encoding: .utf8)
+        XCTAssertTrue(contents.contains("Fetching ICS feed"))
+        XCTAssertFalse(contents.contains("sentinel"))
+        await engine.shutdown()
+    }
+
     func testThreeFeedsMoveRecoverAndDeleteIndependently() async throws {
         let a = try await makeEngine(config("a"))
         let b = try await makeEngine(config("b"))
