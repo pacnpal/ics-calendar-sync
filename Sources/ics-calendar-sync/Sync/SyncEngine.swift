@@ -88,15 +88,23 @@ actor SyncEngine {
     private let stateStore: SyncStateStore
     private let icsParser: ICSParser
     private let icsFetcher: ICSFetcher
-    private let logger = Logger.shared
-    private let syncLock = SyncLock()
+    private let logger: Logger
+    private let syncLock: SyncLock
 
-    init(config: Configuration, calendarManager: any SyncCalendar = CalendarManager()) throws {
+    init(
+        config: Configuration,
+        calendarManager: any SyncCalendar = CalendarManager(),
+        icsFetcher: ICSFetcher = ICSFetcher(),
+        logger: Logger = .shared,
+        syncLockPath: String? = nil
+    ) throws {
         self.config = config
         self.calendarManager = calendarManager
         self.stateStore = SyncStateStore(config: config)
         self.icsParser = ICSParser()
-        self.icsFetcher = ICSFetcher()
+        self.icsFetcher = icsFetcher
+        self.logger = logger
+        self.syncLock = SyncLock(path: syncLockPath)
     }
 
     // MARK: - Initialization
@@ -136,9 +144,9 @@ actor SyncEngine {
 
         do {
             // Step 1: Fetch and parse ICS
-            logger.info("Fetching ICS from \(config.source.url)")
+            logger.info("Fetching ICS feed")
             guard let url = URL(string: config.source.url) else {
-                throw ICSError.invalidURL(config.source.url)
+                throw ICSError.invalidURL
             }
 
             let fetchConfig = config.getFetchConfig()
