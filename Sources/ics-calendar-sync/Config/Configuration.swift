@@ -343,11 +343,7 @@ actor ConfigurationManager {
         }
 
         guard config.source.url.isValidURL else {
-            throw ConfigError.invalidValue(
-                field: "source.url",
-                value: config.source.url,
-                reason: "Not a valid URL"
-            )
+            throw ConfigError.invalidSourceURL
         }
 
         // Validate calendar name
