@@ -542,7 +542,7 @@ struct MigrateCommand: AsyncParsableCommand {
         guard let calendarID = try await manager.destination(for: config, dryRun: true) else {
             throw CalendarError.calendarNotFound(config.destination.calendarName)
         }
-        guard let url = URL(string: config.source.url) else { throw ICSError.invalidURL(config.source.url) }
+        guard let url = URL(string: config.source.url) else { throw ICSError.invalidURL }
         let data = try await ICSFetcher().fetch(from: url, config: config.getFetchConfig())
         let parsed = try await ICSParser().parse(data)
         let events = SyncEngine.masters(in: parsed)
