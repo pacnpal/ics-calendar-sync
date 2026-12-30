@@ -1369,7 +1369,7 @@ class SyncViewModel: ObservableObject {
             "notifications_enabled": notificationsEnabled,
             "global_sync_interval": 15,
             "default_calendar": defaultCalendar,
-            "version": "2.1.0"
+            "version": "2.1.1"
         ]
 
         configDict["feeds"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(feeds))
