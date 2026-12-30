@@ -718,6 +718,7 @@ Current version: **2.1.1**
 ### Changelog
 
 #### v2.1.1
+
 - Scope sync state and event matching to the source feed and destination calendar; protect detached and conflicting recurring series from duplicate cleanup.
 - Add migration preview and explicit adoption of verified legacy events. Review [upgrading from v2.1.0](#upgrading-from-v210) before resuming sync with an existing calendar.
 - Preserve absolute UTC alarms and convert end-relative alarms to start-relative offsets, subject to EventKit's existing recurrence limitations.
