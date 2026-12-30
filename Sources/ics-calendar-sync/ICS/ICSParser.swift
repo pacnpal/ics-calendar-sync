@@ -108,7 +108,7 @@ actor ICSParser {
                 // Handle multiple values for same property (e.g., ATTENDEE, EXDATE)
                 if let existing = properties[key] {
                     var combined = existing
-                    combined.additionalValues.append(contentsOf: [value.value] + value.additionalValues)
+                    combined.additionalValues.append((value: value.value, params: value.params))
                     properties[key] = combined
                 } else {
                     properties[key] = value
@@ -227,7 +227,8 @@ actor ICSParser {
     private struct PropertyValue {
         var value: String
         var params: [String: String]
-        var additionalValues: [String] = []
+        // Each repeated content line has its own parameters.
+        var additionalValues: [(value: String, params: [String: String])] = []
     }
 
     /// Parse a single property line into key and value with parameters
@@ -345,13 +346,13 @@ actor ICSParser {
         guard let property = property else { return [] }
 
         var dates: [Date] = []
-        let allValues = [property.value] + property.additionalValues
+        let allValues = [(value: property.value, params: property.params)] + property.additionalValues
 
         for value in allValues {
             // Values can be comma-separated
-            let dateStrings = value.components(separatedBy: ",")
+            let dateStrings = value.value.components(separatedBy: ",")
             for dateString in dateStrings {
-                if let date = parseDateTime(dateString.trimmed, params: property.params) {
+                if let date = parseDateTime(dateString.trimmed, params: value.params) {
                     dates.append(date)
                 }
             }
@@ -514,9 +515,8 @@ actor ICSParser {
         // Parse each attendee value
         // Format: ATTENDEE;ROLE=REQ-PARTICIPANT;CN=Name:mailto:email@example.com
 
-        // We need to re-parse from raw to get parameters per attendee
-        // For now, simplified parsing
-        let allValues = [attendeeProperty.value] + attendeeProperty.additionalValues
+        // Keep the existing email-only attendee mapping.
+        let allValues = [attendeeProperty.value] + attendeeProperty.additionalValues.map(\.value)
 
         for value in allValues {
             var attendee = ICSAttendee()
