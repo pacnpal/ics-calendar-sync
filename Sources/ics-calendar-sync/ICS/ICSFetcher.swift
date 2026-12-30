@@ -121,7 +121,7 @@ actor ICSFetcher {
 
         // Add standard headers
         request.setValue("text/calendar, text/plain;q=0.9, */*;q=0.8", forHTTPHeaderField: "Accept")
-        request.setValue("ics-calendar-sync/2.1.0", forHTTPHeaderField: "User-Agent")
+        request.setValue("ics-calendar-sync/2.1.1", forHTTPHeaderField: "User-Agent")
 
         let (data, response) = try await session.data(for: request)
 
