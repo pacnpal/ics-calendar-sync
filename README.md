@@ -47,7 +47,7 @@ A robust, enterprise-quality Swift tool that synchronizes events from ICS calend
 
 ## Requirements
 
-- macOS 13.0 (Ventura) or later
+- macOS 14.0 (Sonoma) or later for both the CLI and menu-bar app
 
 ## Installation
 
@@ -59,9 +59,9 @@ Download the macOS App from the [Releases page](https://github.com/pacnpal/ics-c
 
 | Your Mac | Download |
 |----------|----------|
-| Apple Silicon (M1/M2/M3/M4) | `ICS-Calendar-Sync-macOS-App-arm64-v2.1.0.zip` |
-| Intel | `ICS-Calendar-Sync-macOS-App-x86_64-v2.1.0.zip` |
-| **Not sure** | `ICS-Calendar-Sync-macOS-App-universal-v2.1.0.zip` |
+| Apple Silicon (M1/M2/M3/M4) | `ICS-Calendar-Sync-macOS-App-arm64-v2.1.1.zip` |
+| Intel | `ICS-Calendar-Sync-macOS-App-x86_64-v2.1.1.zip` |
+| **Not sure** | `ICS-Calendar-Sync-macOS-App-universal-v2.1.1.zip` |
 
 1. Extract the zip file
 2. Drag **ICS Calendar Sync.app** to your Applications folder
@@ -109,11 +109,11 @@ Download the latest release from the [Releases page](https://github.com/pacnpal/
 
 | Your Mac | Download | How to check |
 |----------|----------|--------------|
-| Apple Silicon | `ics-calendar-sync-cli-arm64-v2.1.0.zip` | Apple menu > About This Mac shows "Chip: Apple M1/M2/M3/M4" |
-| Intel | `ics-calendar-sync-cli-x86_64-v2.1.0.zip` | Apple menu > About This Mac shows "Processor: Intel" |
-| **Not sure** | `ics-calendar-sync-cli-universal-v2.1.0.zip` | Works on all Macs |
+| Apple Silicon | `ics-calendar-sync-cli-arm64-v2.1.1.zip` | Apple menu > About This Mac shows "Chip: Apple M1/M2/M3/M4" |
+| Intel | `ics-calendar-sync-cli-x86_64-v2.1.1.zip` | Apple menu > About This Mac shows "Processor: Intel" |
+| **Not sure** | `ics-calendar-sync-cli-universal-v2.1.1.zip` | Apple Silicon and Intel Macs running macOS 14.0 or later |
 
-Download `checksums-v2.1.0.txt` from the same release and put it in Downloads
+Download `checksums-v2.1.1.txt` from the same release and put it in Downloads
 alongside the ZIP. Only the ZIP you pick is checked, so the other release files
 need not be present. Set `arch` to `arm64`, `x86_64`, or `universal` below.
 
@@ -122,7 +122,7 @@ need not be present. Set `arch` to `arm64`, `x86_64`, or `universal` below.
   set -euo pipefail
   cd "$HOME/Downloads"
   arch=arm64
-  version=v2.1.0
+  version=v2.1.1
   binary="ics-calendar-sync-cli-$arch"
   archive="$binary-$version.zip"
 
@@ -574,9 +574,9 @@ With orphan deletion enabled, sync can remove confirmed non-recurring copies aft
 ### Upgrading from v2.1.0
 
 > [!IMPORTANT]
-> The feed-ownership safeguards and migration steps below apply to a build from current source, not the [v2.1.0 download](https://github.com/pacnpal/ics-calendar-sync/releases/tag/v2.1.0). Avoid `migrate --cleanup-duplicates` on v2.1.0: without verifying feed ownership, it can remove any unmarked event in the target calendar whose title overlaps a feed event's title (for example, `Standup` and `Team Standup`) and whose start and end are within an hour of that event.
+> The feed-ownership safeguards and migration steps below apply to v2.1.1 and later, not the [v2.1.0 download](https://github.com/pacnpal/ics-calendar-sync/releases/tag/v2.1.0). Avoid `migrate --cleanup-duplicates` on v2.1.0: without verifying feed ownership, it can remove any unmarked event in the target calendar whose title overlaps a feed event's title (for example, `Standup` and `Team Standup`) and whose start and end are within an hour of that event.
 >
-> On current source, `migrate --dry-run` does not modify calendar events, but it can create or initialize the configured SQLite state database.
+> On v2.1.1 and later, `migrate --dry-run` does not modify calendar events, but it can create or initialize the configured SQLite state database.
 
 Stop older daemons and use the same updated CLI and GUI before resuming sync. The new tables are created alongside the original tables in the configured database. The original event rows and history stay available for inspection. Reports and resets use the new scoped tables.
 
@@ -713,9 +713,17 @@ swift test --filter SyncViewModelTests/testAddFeed
 
 ## Version
 
-Current version: **2.1.0**
+Current version: **2.1.1**
 
 ### Changelog
+
+#### v2.1.1
+- Scope sync state and event matching to the source feed and destination calendar; protect detached and conflicting recurring series from duplicate cleanup.
+- Add migration preview and explicit adoption of verified legacy events. Review [upgrading from v2.1.0](#upgrading-from-v210) before resuming sync with an existing calendar.
+- Preserve absolute UTC alarms and convert end-relative alarms to start-relative offsets, subject to EventKit's existing recurrence limitations.
+- Preserve log records across concurrent writers and keep private subscription addresses out of routine sync diagnostics.
+- Correct parsing of repeated EXDATE/RDATE properties with different timezones. This does not implement EventKit application of explicit recurrence additions or exclusions.
+- Correct prebuilt CLI installation instructions, macOS requirements, and release artifact references.
 
 #### v2.1.0
 - **Bulletproof Robustness**: Comprehensive protection against data loss and corruption
