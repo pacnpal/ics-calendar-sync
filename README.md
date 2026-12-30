@@ -576,9 +576,13 @@ With orphan deletion enabled, sync can remove confirmed non-recurring copies aft
 > [!IMPORTANT]
 > The feed-ownership safeguards and migration steps below apply to v2.1.1 and later, not the [v2.1.0 download](https://github.com/pacnpal/ics-calendar-sync/releases/tag/v2.1.0). Avoid `migrate --cleanup-duplicates` on v2.1.0: without verifying feed ownership, it can remove any unmarked event in the target calendar whose title overlaps a feed event's title (for example, `Standup` and `Team Standup`) and whose start and end are within an hour of that event.
 >
-> On v2.1.1 and later, `migrate --dry-run` does not modify calendar events, but it can create or initialize the configured SQLite state database.
+> On v2.1.1 and later, `sync --dry-run` and `migrate --dry-run` do not modify calendar events, but they can create or initialize the configured SQLite state database.
 
-Stop older daemons and use the same updated CLI and GUI before resuming sync. The new tables are created alongside the original tables in the configured database. The original event rows and history stay available for inspection. Reports and resets use the new scoped tables.
+Stop older daemons and use the same updated CLI and GUI before resuming sync. Back up the destination calendars and existing state databases before the first preview. The new tables are created alongside the original tables in the configured database. The original event rows and history stay available for inspection. Reports and resets use the new scoped tables.
+
+For a GUI-managed setup, `sync` and `migrate` load only the first enabled entry from a multi-feed `gui-config.json` (or the first entry if none are enabled). The multi-feed daemon processes enabled feeds instead; it is not a migration preview. The `migrate --uid` option selects an event within the loaded feed, not a feed.
+
+Make a separate private local copy of [the GUI configuration](#gui-configuration) for each feed you intend to migrate. In each copy, keep only the intended feed object in the `feeds` array. Keep its `icsURL`, `calendarName`, any custom `statePath`, and other settings unchanged; leave the live GUI configuration untouched. Protect each copy with owner-only permissions (for example, `chmod 600 feed.json`), as it can contain a private subscription URL. Use that one-feed file in place of `feed.json` in each command below, and repeat the previews for every intended feed.
 
 1. Preview each feed with `ics-calendar-sync sync --config feed.json --dry-run`. A current UID with only legacy matches is held for review, so running the preview or repeating the sync does not add another copy.
 2. Run `ics-calendar-sync migrate --config feed.json --dry-run` to see the UID, local item ID, date and title of legacy candidates for this source. Compare them with the source and the destination calendar. A legacy row in a custom database can also locate an older event without a UID marker.
