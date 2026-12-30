@@ -164,6 +164,163 @@ final class ICSParserTests: XCTestCase {
         XCTAssertTrue(events[0].recurrenceRule!.contains("BYDAY=MO,WE,FR"))
     }
 
+    func testRepeatedRecurrenceDatePropertiesKeepTheirOwnTimezones() async throws {
+        let exceptionLines = [
+            "EXDATE;TZID=America/New_York:20261230T120000",
+            "EXDATE;TZID=America/Los_Angeles:20270101T090000",
+        ]
+        let recurrenceLines = [
+            "RDATE;TZID=America/New_York:20270103T120000",
+            "RDATE;TZID=America/Los_Angeles:20270104T090000",
+        ]
+
+        // Reversing lines must not change the set of instants.
+        for reverse in [false, true] {
+            let dateProperties = reverse
+                ? Array(exceptionLines.reversed()) + Array(recurrenceLines.reversed())
+                : exceptionLines + recurrenceLines
+            let ics = """
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            PRODID:-//Test//Test//EN
+            BEGIN:VTIMEZONE
+            TZID:America/New_York
+            BEGIN:STANDARD
+            DTSTART:20261101T020000
+            TZOFFSETFROM:-0400
+            TZOFFSETTO:-0500
+            END:STANDARD
+            END:VTIMEZONE
+            BEGIN:VTIMEZONE
+            TZID:America/Los_Angeles
+            BEGIN:STANDARD
+            DTSTART:20261101T020000
+            TZOFFSETFROM:-0700
+            TZOFFSETTO:-0800
+            END:STANDARD
+            END:VTIMEZONE
+            BEGIN:VEVENT
+            UID:recurrence-zone-test@test.local
+            DTSTAMP:20261229T000000Z
+            DTSTART;TZID=America/New_York:20261229T120000
+            RRULE:FREQ=DAILY;COUNT=5
+            \(dateProperties.joined(separator: "\n"))
+            END:VEVENT
+            END:VCALENDAR
+            """
+
+            let parser = ICSParser()
+            let events = try await parser.parse(ics)
+            XCTAssertEqual(events.count, 1)
+            let event = try XCTUnwrap(events.first)
+            let utc = ISO8601DateFormatter()
+            XCTAssertEqual(event.exceptionDates.map { utc.string(from: $0) }.sorted(), [
+                "2026-12-30T17:00:00Z", "2027-01-01T17:00:00Z",
+            ])
+            XCTAssertEqual(event.recurrenceDates.map { utc.string(from: $0) }.sorted(), [
+                "2027-01-03T17:00:00Z", "2027-01-04T17:00:00Z",
+            ])
+        }
+    }
+
+    func testRepeatedRecurrenceDatesSupportCommaListsAndUTC() async throws {
+        let ics = """
+        BEGIN:VCALENDAR
+        VERSION:2.0
+        PRODID:-//Test//Test//EN
+        BEGIN:VTIMEZONE
+        TZID:America/New_York
+        BEGIN:STANDARD
+        DTSTART:20261101T020000
+        TZOFFSETFROM:-0400
+        TZOFFSETTO:-0500
+        END:STANDARD
+        END:VTIMEZONE
+        BEGIN:VEVENT
+        UID:recurrence-list-test@test.local
+        DTSTAMP:20261229T000000Z
+        DTSTART;TZID=America/New_York:20261229T120000
+        RRULE:FREQ=DAILY;COUNT=5
+        EXDATE:20261230T170000Z
+        EXDATE;TZID=America/New_York:20261231T120000,20270101T120000
+        RDATE;TZID=America/New_York:20270103T120000,20270104T120000
+        RDATE:20270105T170000Z
+        END:VEVENT
+        END:VCALENDAR
+        """
+
+        let parser = ICSParser()
+        let events = try await parser.parse(ics)
+        XCTAssertEqual(events.count, 1)
+        let event = try XCTUnwrap(events.first)
+        let utc = ISO8601DateFormatter()
+        XCTAssertEqual(event.exceptionDates.map { utc.string(from: $0) }, [
+            "2026-12-30T17:00:00Z", "2026-12-31T17:00:00Z", "2027-01-01T17:00:00Z",
+        ])
+        XCTAssertEqual(event.recurrenceDates.map { utc.string(from: $0) }, [
+            "2027-01-03T17:00:00Z", "2027-01-04T17:00:00Z", "2027-01-05T17:00:00Z",
+        ])
+    }
+
+    func testRepeatedAllDayRecurrenceDates() async throws {
+        let ics = """
+        BEGIN:VCALENDAR
+        VERSION:2.0
+        PRODID:-//Test//Test//EN
+        BEGIN:VEVENT
+        UID:recurrence-all-day-test@test.local
+        DTSTAMP:20261229T000000Z
+        DTSTART;VALUE=DATE:20261229
+        RRULE:FREQ=DAILY;COUNT=5
+        EXDATE;VALUE=DATE:20261230,20261231
+        EXDATE;VALUE=DATE:20270101
+        RDATE;VALUE=DATE:20270103
+        RDATE;VALUE=DATE:20270104,20270105
+        END:VEVENT
+        END:VCALENDAR
+        """
+
+        let parser = ICSParser()
+        let events = try await parser.parse(ics)
+        XCTAssertEqual(events.count, 1)
+        let event = try XCTUnwrap(events.first)
+        XCTAssertTrue(event.isAllDay)
+        let local = DateFormatter()
+        local.locale = Locale(identifier: "en_US_POSIX")
+        local.timeZone = .current
+        local.dateFormat = "yyyyMMdd"
+        XCTAssertEqual(event.exceptionDates.map { local.string(from: $0) }, [
+            "20261230", "20261231", "20270101",
+        ])
+        XCTAssertEqual(event.recurrenceDates.map { local.string(from: $0) }, [
+            "20270103", "20270104", "20270105",
+        ])
+    }
+
+    func testRepeatedAttendeeLinesPreserveExistingEmailMapping() async throws {
+        let ics = """
+        BEGIN:VCALENDAR
+        VERSION:2.0
+        PRODID:-//Test//Test//EN
+        BEGIN:VEVENT
+        UID:repeated-attendee-test@test.local
+        DTSTAMP:20261229T000000Z
+        DTSTART:20261229T170000Z
+        ATTENDEE;CN=First;ROLE=REQ-PARTICIPANT:mailto:first@test.local
+        ATTENDEE;CN=Second;ROLE=OPT-PARTICIPANT:mailto:second@test.local
+        END:VEVENT
+        END:VCALENDAR
+        """
+
+        let parser = ICSParser()
+        let events = try await parser.parse(ics)
+        XCTAssertEqual(events.count, 1)
+        let event = try XCTUnwrap(events.first)
+        XCTAssertEqual(event.attendees.compactMap(\.email), [
+            "first@test.local", "second@test.local",
+        ])
+    }
+
     // MARK: - Timezone Tests
 
     func testParseEventWithTimezone() async throws {
