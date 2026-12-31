@@ -74,7 +74,7 @@ actor ICSFetcher {
         let parser = ICSParser()
 
         do {
-            let events = try await parser.parse(content)
+            let events = try await parser.parseSnapshot(content)
             return ValidationResult(
                 isValid: true,
                 eventCount: events.count,
@@ -130,6 +130,8 @@ actor ICSFetcher {
         }
 
         switch httpResponse.statusCode {
+        case 206:
+            throw ICSError.invalidResponse(206, message: "HTTP 206 Partial Content is not a complete calendar snapshot")
         case 200...299:
             break // Success
         case 401, 403:

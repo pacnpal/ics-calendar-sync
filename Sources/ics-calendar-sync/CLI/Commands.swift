@@ -544,7 +544,7 @@ struct MigrateCommand: AsyncParsableCommand {
         }
         guard let url = URL(string: config.source.url) else { throw ICSError.invalidURL }
         let data = try await ICSFetcher().fetch(from: url, config: config.getFetchConfig())
-        let parsed = try await ICSParser().parse(data)
+        let parsed = try await ICSParser().parseSnapshot(data)
         let events = SyncEngine.masters(in: parsed)
         let state = SyncStateStore(config: config)
         try await state.initialize()

@@ -55,6 +55,47 @@ actor ICSParser {
         return events
     }
 
+    /// Parse a complete source snapshot before allowing calendar/state writes.
+    /// The tolerant parser remains available for inspecting individual events,
+    /// but a skipped event must not be mistaken for an upstream removal.
+    func parseSnapshot(_ icsContent: String) throws -> [ICSEvent] {
+        let content = icsContent.hasPrefix("\u{FEFF}") ? String(icsContent.dropFirst()) : icsContent
+        var components: [String] = []
+        var eventCount = 0
+        var rootCount = 0
+        let incomplete = ICSError.parseError("Incomplete or malformed calendar snapshot")
+
+        for line in unfoldLines(content).components(separatedBy: .newlines) {
+            let marker = line.trimmingCharacters(in: .whitespaces).uppercased()
+            guard !marker.isEmpty else { continue }
+            if marker.hasPrefix("BEGIN:") {
+                let component = String(marker.dropFirst(6))
+                guard !component.isEmpty else { throw incomplete }
+                if components.isEmpty {
+                    guard component == "VCALENDAR" || component == "VEVENT" else { throw incomplete }
+                    rootCount += 1
+                } else if component == "VCALENDAR" ||
+                            (component == "VEVENT" && components != ["VCALENDAR"]) {
+                    throw incomplete
+                }
+                if component == "VEVENT" { eventCount += 1 }
+                components.append(component)
+            } else if marker.hasPrefix("END:") {
+                guard components.last == String(marker.dropFirst(4)) else { throw incomplete }
+                components.removeLast()
+            } else if components.isEmpty {
+                throw incomplete
+            }
+        }
+        guard components.isEmpty, rootCount > 0 else { throw incomplete }
+
+        let events = try parse(content)
+        guard events.count == eventCount, events.allSatisfy({ !$0.uid.trimmed.isEmpty }) else {
+            throw incomplete
+        }
+        return events
+    }
+
     // MARK: - Line Unfolding
 
     /// Unfold continued lines per RFC 5545
