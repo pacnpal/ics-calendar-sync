@@ -25,13 +25,15 @@ actor ICSParser {
             // Skip empty lines
             guard !trimmed.isEmpty else { continue }
 
-            if trimmed == "BEGIN:VEVENT" {
+            // Component boundary literals are case-insensitive (RFC 5545).
+            // Compare the marker only; property values retain their original case.
+            if trimmed.caseInsensitiveCompare("BEGIN:VEVENT") == .orderedSame {
                 inEvent = true
                 currentEventLines = []
                 continue
             }
 
-            if trimmed == "END:VEVENT" {
+            if trimmed.caseInsensitiveCompare("END:VEVENT") == .orderedSame {
                 if inEvent {
                     do {
                         let event = try parseEvent(from: currentEventLines)
@@ -85,12 +87,12 @@ actor ICSParser {
 
             let trimmed = line.trimmingCharacters(in: .whitespaces)
 
-            if trimmed == "BEGIN:VALARM" {
+            if trimmed.caseInsensitiveCompare("BEGIN:VALARM") == .orderedSame {
                 currentAlarmLines = []
                 continue
             }
 
-            if trimmed == "END:VALARM" {
+            if trimmed.caseInsensitiveCompare("END:VALARM") == .orderedSame {
                 if let alarmContent = currentAlarmLines {
                     alarmLines.append(alarmContent)
                 }
