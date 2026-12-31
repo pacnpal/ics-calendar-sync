@@ -152,7 +152,7 @@ actor SyncEngine {
             let fetchConfig = config.getFetchConfig()
             let icsContent = try await icsFetcher.fetch(from: url, config: fetchConfig)
 
-            let icsEvents = try await icsParser.parse(icsContent)
+            let icsEvents = try await icsParser.parseSnapshot(icsContent)
             logger.info("Parsed \(icsEvents.count) events from ICS")
 
             result = try await reconcile(icsEvents, dryRun: dryRun, fullSync: fullSync)

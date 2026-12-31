@@ -302,3 +302,138 @@ final class MultiFeedSyncTests: XCTestCase {
         XCTAssertEqual(overrideOnly.deleted, 0)
     }
 }
+
+private final class SnapshotFixture: URLProtocol {
+    static let header = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Example//Snapshot//EN\r\n"
+    static let footer = "END:VCALENDAR\r\n"
+    static func event(_ uid: String) -> String {
+        "BEGIN:VEVENT\r\nUID:\(uid)\r\nDTSTAMP:20261231T000000Z\r\nDTSTART:20270101T140000Z\r\nEND:VEVENT\r\n"
+    }
+    static let complete = header + event("A") + event("B") + footer
+    static let prefix = header + event("A") + "BEGIN:VEVENT\r\nUID:B\r\n"
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let variant = request.value(forHTTPHeaderField: "X-Snapshot-Fixture")
+        let body: String
+        var status = 200
+        var headers = ["Content-Type": "text/calendar"]
+        switch variant {
+        case "partial":
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Range"), "bytes=0-\(Self.prefix.utf8.count - 1)")
+            body = Self.prefix
+            status = 206
+            headers["Content-Range"] = "bytes 0-\(body.utf8.count - 1)/\(Self.complete.utf8.count)"
+        case "truncated": body = Self.prefix
+        case "missing-footer": body = Self.header + Self.event("A")
+        case "malformed": body = Self.header + Self.event("A") + Self.event("B").replacingOccurrences(of: "UID:B\r\n", with: "") + Self.footer
+        case "invalid-date": body = Self.header + Self.event("A") + Self.event("B").replacingOccurrences(of: "DTSTART:20270101T140000Z", with: "DTSTART:broken") + Self.footer
+        case "empty-uid": body = Self.header + Self.event("A") + Self.event("B").replacingOccurrences(of: "UID:B", with: "UID:") + Self.footer
+        case "nested": body = Self.header + Self.event("A") + "BEGIN:VEVENT\r\n" + Self.event("B") + "END:VEVENT\r\n" + Self.footer
+        case "removed": body = Self.header + Self.event("A") + Self.footer
+        case "standalone": body = Self.event("A")
+        case "bom-standalone": body = "\u{FEFF}" + Self.event("A")
+        case "multiple": body = Self.complete + Self.header + Self.event("C") + Self.footer
+        case "lf": body = Self.complete.replacingOccurrences(of: "\r\n", with: "\n")
+        case "empty": body = Self.header + Self.footer
+        case "non-event":
+            body = Self.header + "BEGIN:VTODO\r\nUID:todo\r\nDTSTAMP:20261231T000000Z\r\nEND:VTODO\r\n" + Self.event("A") + Self.footer
+        case "folded": body = Self.header + Self.event("A").replacingOccurrences(of: "END:VEVENT", with: "DESCRIPTION:example\r\n END:VCALENDAR\r\nEND:VEVENT") + Self.footer
+        default: body = Self.complete
+        }
+        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+extension MultiFeedSyncTests {
+    private func snapshotSession() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [SnapshotFixture.self]
+        return URLSession(configuration: configuration)
+    }
+
+    func testPartialHTTPResponseRejectedByFetcher() async throws {
+        let session = snapshotSession()
+        defer { session.invalidateAndCancel() }
+        var fetch = ICSFetcher.FetchConfig()
+        fetch.maxRetries = 1
+        fetch.headers["X-Snapshot-Fixture"] = "partial"
+        fetch.headers["Range"] = "bytes=0-\(SnapshotFixture.prefix.utf8.count - 1)"
+        do {
+            _ = try await ICSFetcher(session: session).fetch(from: URL(string: "https://example.test/snapshot")!, config: fetch)
+            XCTFail("HTTP 206 is not a complete calendar snapshot")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("206"))
+        }
+    }
+
+    func testIncompleteSnapshotsDoNotRemoveCalendarItemsOrState() async throws {
+        let session = snapshotSession()
+        defer { session.invalidateAndCancel() }
+        let fetcher = ICSFetcher(session: session)
+        for variant in ["partial", "truncated", "missing-footer", "malformed", "invalid-date", "empty-uid", "nested"] {
+            var configuration = config(variant)
+            configuration.sync.windowDaysPast = nil
+            configuration.sync.windowDaysFuture = nil
+            configuration.source.headers["X-Snapshot-Fixture"] = "complete"
+            let lockPath = directory.appendingPathComponent("\(variant).lock").path
+            let seed = try SyncEngine(config: configuration, calendarManager: calendar, icsFetcher: fetcher, syncLockPath: lockPath)
+            try await seed.initialize()
+            let seeded = try await seed.sync()
+            XCTAssertEqual(seeded.created, 2)
+            let before = await calendar.items
+            await seed.shutdown()
+
+            configuration.source.headers["X-Snapshot-Fixture"] = variant
+            if variant == "partial" {
+                configuration.source.headers["Range"] = "bytes=0-\(SnapshotFixture.prefix.utf8.count - 1)"
+            }
+            let engine = try SyncEngine(config: configuration, calendarManager: calendar, icsFetcher: fetcher, syncLockPath: lockPath)
+            try await engine.initialize()
+            do {
+                _ = try await engine.sync()
+                XCTFail("Expected incomplete snapshot to fail: \(variant)")
+            } catch {
+                XCTAssertTrue(error is ICSError)
+            }
+            let after = await calendar.items
+            XCTAssertEqual(Set(after.keys), Set(before.keys), variant)
+            let status = try await engine.getStatus()
+            XCTAssertEqual(status.eventCount, 2, variant)
+            XCTAssertTrue(status.recentHistory.contains { $0.status == .failed }, variant)
+            await engine.shutdown()
+
+            configuration.source.headers["X-Snapshot-Fixture"] = "removed"
+            configuration.source.headers.removeValue(forKey: "Range")
+            let control = try SyncEngine(config: configuration, calendarManager: calendar, icsFetcher: fetcher, syncLockPath: lockPath)
+            try await control.initialize()
+            let removed = try await control.sync()
+            XCTAssertEqual(removed.deleted, 1, variant)
+            let final = try await control.getStatus()
+            XCTAssertEqual(final.eventCount, 1, variant)
+            await control.shutdown()
+        }
+    }
+
+    func testValidationDistinguishesIncompleteSnapshotFromValidFeed() async throws {
+        let session = snapshotSession()
+        defer { session.invalidateAndCancel() }
+        let fetcher = ICSFetcher(session: session)
+        let url = URL(string: "https://example.test/snapshot")!
+        for (variant, expected) in [("truncated", nil), ("missing-footer", nil), ("malformed", nil), ("invalid-date", nil), ("empty-uid", nil), ("nested", nil),
+                                     ("complete", 2), ("removed", 1), ("standalone", 1), ("empty", 0),
+                                     ("non-event", 1), ("folded", 1), ("multiple", 3), ("lf", 2), ("bom-standalone", 1)] as [(String, Int?)] {
+            var config = ICSFetcher.FetchConfig()
+            config.maxRetries = 1
+            config.headers["X-Snapshot-Fixture"] = variant
+            let result = try await fetcher.validate(url: url, config: config)
+            XCTAssertEqual(result.isValid, expected != nil, variant)
+            if let expected { XCTAssertEqual(result.eventCount, expected, variant) }
+        }
+    }
+}
