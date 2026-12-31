@@ -156,8 +156,10 @@ actor ICSFetcher {
 
         // Try to decode as UTF-8, fall back to Latin-1
         if let content = String(data: data, encoding: .utf8) {
-            // Verify it looks like ICS content
-            guard content.contains("BEGIN:VCALENDAR") || content.contains("BEGIN:VEVENT") else {
+            // Component literals are case-insensitive. Preserve the original
+            // response text (including case-sensitive event identifiers and text).
+            guard content.range(of: "BEGIN:VCALENDAR", options: .caseInsensitive) != nil ||
+                  content.range(of: "BEGIN:VEVENT", options: .caseInsensitive) != nil else {
                 logger.warning("Response doesn't look like ICS content (no VCALENDAR/VEVENT header)")
                 throw ICSError.parseError("Response is not valid ICS format")
             }

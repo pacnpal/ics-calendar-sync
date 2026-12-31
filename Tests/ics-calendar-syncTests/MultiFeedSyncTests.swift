@@ -71,6 +71,41 @@ final class MultiFeedSyncTests: XCTestCase {
         return .minimal(uid: uid, summary: "Same title", startDate: date, endDate: date.addingTimeInterval(3600))
     }
 
+    func testBoundaryCaseChangeDoesNotRemoveTrackedEvents() async throws {
+        var fixtureConfig = config("case")
+        fixtureConfig.sync.deleteOrphans = true
+        fixtureConfig.sync.windowDaysPast = nil
+        fixtureConfig.sync.windowDaysFuture = nil
+        let engine = try SyncEngine(config: fixtureConfig, calendarManager: calendar,
+            syncLockPath: directory.appendingPathComponent("case.lock").path)
+        try await engine.initialize()
+        let parser = ICSParser()
+        let original = try await parser.parse(ComponentCaseFixture.calendar())
+        let initial = try await engine.reconcile(original)
+        XCTAssertEqual(initial.created, 2)
+
+        // Only the structural spelling changes. Both tracked UIDs must survive unchanged.
+        let mixed = try await parser.parse(ComponentCaseFixture.calendar(mixedEvents: true))
+        let result = try await engine.reconcile(mixed)
+        XCTAssertTrue(result.isSuccess)
+        XCTAssertEqual(result.deleted, 0)
+        XCTAssertEqual(result.unchanged, 2)
+        let remaining = await calendar.items
+        XCTAssertEqual(Set(remaining.values.map(\.marker.uid)),
+                       Set([ComponentCaseFixture.firstUID, ComponentCaseFixture.secondUID]))
+        let status = try await engine.getStatus()
+        XCTAssertEqual(status.eventCount, 2)
+
+        // A real removal is still processed according to the normal orphan policy.
+        let shortened = try await parser.parse(ComponentCaseFixture.calendar(includeSecond: false))
+        let removed = try await engine.reconcile(shortened)
+        XCTAssertTrue(removed.isSuccess)
+        XCTAssertEqual(removed.deleted, 1)
+        let final = await calendar.items
+        XCTAssertEqual(final.values.map(\.marker.uid), [ComponentCaseFixture.firstUID])
+        await engine.shutdown()
+    }
+
     func testSyncFailureHistoryDoesNotExposeMalformedFeedAddress() async throws {
         // Ensure URL(string:) returns nil, even on Foundation versions that
         // automatically percent-encode malformed path components.
