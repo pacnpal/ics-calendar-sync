@@ -458,6 +458,29 @@ end-relative time. Day- and week-based triggers have the same limitation when a
 later occurrence crosses a clock change. Reading an end-relative alarm back
 yields the converted start offset.
 
+Normal sync uses the source event's content and sequence to decide whether an
+already tracked event needs updating. Changing only `summary_prefix` or enabling
+`sync_alarms` does not reapply those settings to otherwise unchanged events.
+When `sync_alarms` is disabled, the mapper does not modify event alarms;
+it is not a way to remove existing calendar alarms.
+
+To reapply the mapping, use the CLI configuration for the intended feed and
+calendar (not a combined multi-feed GUI configuration). Back up your calendar
+and state first. Use an explicit configuration path to preview the operation:
+
+```bash
+ics-calendar-sync sync --config /path/to/intended-feed.json --full --dry-run
+```
+
+The preview reports counts, not a per-field diff. If the scope is correct,
+repeat the command without `--dry-run`.
+
+Full sync reapplies mapped properties to matching events within the sync
+window, and may create new events. It skips orphan and duplicate removal,
+but is not a preview and can overwrite existing mapped fields. Dry run does
+not write calendar events, though it may initialize a state database. There
+is no need to reset sync state.
+
 #### daemon
 
 | Field | Type | Default | Description |

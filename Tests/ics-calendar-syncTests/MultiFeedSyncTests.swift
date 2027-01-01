@@ -3,7 +3,15 @@ import SQLite
 import XCTest
 @testable import ics_calendar_sync
 
+private struct MappingCall: Equatable, Sendable {
+    let itemID: String
+    let summaryPrefix: String
+    let syncAlarms: Bool
+    let alarms: [ICSAlarm]
+}
+
 private actor FixtureCalendar: SyncCalendar {
+    var mappingCalls: [MappingCall] = []
     var items = [String: CalendarItemMatch]()
     var failRemoval = false
 
@@ -27,6 +35,8 @@ private actor FixtureCalendar: SyncCalendar {
             eventID: "event-" + id, marker: .owned(feed: try XCTUnwrap(mapping.feedID), uid: source.uid),
             recurring: source.isRecurring, detached: false)
         items[id] = saved
+        mappingCalls.append(MappingCall(itemID: id, summaryPrefix: mapping.summaryPrefix,
+                                        syncAlarms: mapping.syncAlarms, alarms: source.alarms))
         return saved
     }
     func remove(_ item: CalendarItemMatch) throws {
@@ -97,6 +107,63 @@ final class MultiFeedSyncTests: XCTestCase {
         XCTAssertTrue(contents.contains("Fetching ICS feed"))
         XCTAssertFalse(contents.contains("sentinel"))
         await engine.shutdown()
+    }
+
+    func testMappingOnlyChangesUseFullSyncWithoutResettingState() async throws {
+        var settings = config("mapping")
+        settings.sync.summaryPrefix = "[Old] "
+        settings.sync.syncAlarms = false
+        var source = event("keep")
+        source.alarms = [ICSAlarm(action: .display, trigger: -300, triggerRelation: .start)]
+        let absentLater = event("absent-later")
+        let initial = try await makeEngine(settings)
+        let first = try await initial.reconcile([source, absentLater])
+        XCTAssertEqual(first.created, 2)
+        let initialItems = await calendar.items
+        let keeper = try XCTUnwrap(initialItems.values.first { $0.marker.uid == source.uid })
+        let beforeCalls = await calendar.mappingCalls
+        XCTAssertEqual(beforeCalls.count, 2)
+        XCTAssertTrue(beforeCalls.allSatisfy { !$0.syncAlarms && $0.summaryPrefix == "[Old] " })
+        await initial.shutdown()
+
+        // Change one mapping setting at a time. The source, UID, sequence, feed,
+        // destination and state path stay identical throughout.
+        for (prefix, syncAlarms) in [("[Old] ", true), ("[New] ", true)] {
+            settings.sync.summaryPrefix = prefix
+            settings.sync.syncAlarms = syncAlarms
+            let engine = try await makeEngine(settings)
+            let before = await calendar.mappingCalls
+            let incremental = try await engine.reconcile([source, absentLater])
+            XCTAssertEqual(incremental.unchanged, 2)
+            XCTAssertEqual(incremental.updated, 0)
+            let afterIncremental = await calendar.mappingCalls
+            XCTAssertEqual(afterIncremental, before)
+
+            let preview = try await engine.reconcile([source], dryRun: true, fullSync: true)
+            XCTAssertEqual(preview.updated, 1)
+            XCTAssertEqual(preview.created, 0)
+            XCTAssertEqual(preview.deleted, 0)
+            let afterPreview = await calendar.mappingCalls
+            XCTAssertEqual(afterPreview, before)
+
+            let reapplied = try await engine.reconcile([source], fullSync: true)
+            XCTAssertTrue(reapplied.isSuccess)
+            XCTAssertEqual(reapplied.updated, 1)
+            XCTAssertEqual(reapplied.created, 0)
+            XCTAssertEqual(reapplied.deleted, 0)
+            let afterFull = await calendar.mappingCalls
+            XCTAssertEqual(Array(afterFull.dropFirst(before.count)), [
+                MappingCall(itemID: keeper.itemID, summaryPrefix: prefix,
+                            syncAlarms: syncAlarms, alarms: source.alarms)
+            ])
+            let afterItems = await calendar.items
+            XCTAssertEqual(Set(afterItems.keys), Set(initialItems.keys))
+            XCTAssertEqual(afterItems[keeper.itemID]?.marker, keeper.marker)
+            XCTAssertEqual(afterItems[keeper.itemID]?.externalID, keeper.externalID)
+            let status = try await engine.getStatus()
+            XCTAssertEqual(status.eventCount, 2)
+            await engine.shutdown()
+        }
     }
 
     func testThreeFeedsMoveRecoverAndDeleteIndependently() async throws {
